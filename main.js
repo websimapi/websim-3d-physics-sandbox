@@ -15,11 +15,15 @@ class PhysicsSandbox {
     this.objects = [];
     this.hands = [];
     this.grabbedObjects = new Map(); // Track grabbed objects for each hand
+    this.handOrigin = new THREE.Vector3(0, 0, 0);
+    this.moveSpeed = 0.1;
+    this.keyStates = {};
     this.setup();
     this.setupPhysics();
     this.setupLights();
     this.setupControls();
     await this.setupHandTracking();
+    this.setupKeyboardControls();
     this.animate();
   }
 
@@ -49,26 +53,9 @@ class PhysicsSandbox {
       gravity: new CANNON.Vec3(0, -9.82, 0)
     });
     
-    this.handMaterial = new CANNON.Material('hand');
-    this.objectMaterial = new CANNON.Material('object');
-    
-    const handObjectContact = new CANNON.ContactMaterial(
-      this.handMaterial,
-      this.objectMaterial,
-      {
-        friction: 0.5,
-        restitution: 0.3,
-        contactEquationStiffness: 1e8,
-        contactEquationRelaxation: 3
-      }
-    );
-    
-    this.world.addContactMaterial(handObjectContact);
-    
     const groundBody = new CANNON.Body({
       type: CANNON.Body.STATIC,
-      shape: new CANNON.Plane(),
-      material: this.objectMaterial
+      shape: new CANNON.Plane()
     });
     groundBody.quaternion.setFromEuler(-Math.PI / 2, 0, 0);
     this.world.addBody(groundBody);
@@ -130,73 +117,103 @@ class PhysicsSandbox {
 
     for (let h = 0; h < 2; h++) {
       const handPoints = [];
-      const handBodies = [];
-      
       for (let i = 0; i < 21; i++) {
         const point = new THREE.Mesh(handGeometry, handMaterial.clone());
         this.scene.add(point);
         handPoints.push(point);
-
-        const radius = 0.05;
-        const shape = new CANNON.Sphere(radius);
-        const body = new CANNON.Body({
-          mass: 0, 
-          type: CANNON.Body.KINEMATIC,
-          shape: shape,
-          collisionResponse: true,
-          position: new CANNON.Vec3(0, 0, 0)
-        });
-        
-        this.world.addBody(body);
-        handBodies.push(body);
       }
-      
-      this.hands.push({
-        points: handPoints,
-        bodies: handBodies,
-        active: false
-      });
+      this.hands.push(handPoints);
+    }
+  }
+
+  setupKeyboardControls() {
+    window.addEventListener('keydown', (event) => {
+      this.keyStates[event.key.toLowerCase()] = true;
+    });
+
+    window.addEventListener('keyup', (event) => {
+      this.keyStates[event.key.toLowerCase()] = false;
+    });
+  }
+
+  checkGrabGesture(landmarks) {
+    // Calculate distance between thumb tip and index finger tip
+    const thumbTip = landmarks[4];
+    const indexTip = landmarks[8];
+    const distance = Math.sqrt(
+      Math.pow(thumbTip.x - indexTip.x, 2) +
+      Math.pow(thumbTip.y - indexTip.y, 2) +
+      Math.pow(thumbTip.z - indexTip.z, 2)
+    );
+    return distance < 0.1; // Threshold for grab gesture
+  }
+
+  findNearestObject(position) {
+    let nearestObject = null;
+    let minDistance = 1.5; // Maximum grab distance
+
+    this.objects.forEach(object => {
+      const distance = position.distanceTo(object.mesh.position);
+      if (distance < minDistance) {
+        minDistance = distance;
+        nearestObject = object;
+      }
+    });
+
+    return nearestObject;
+  }
+
+  updateHandOrigin() {
+    if (this.keyStates['w']) {
+      this.handOrigin.z -= this.moveSpeed;
+    }
+    if (this.keyStates['s']) {
+      this.handOrigin.z += this.moveSpeed;
+    }
+    if (this.keyStates['a']) {
+      this.handOrigin.x -= this.moveSpeed;
+    }
+    if (this.keyStates['d']) {
+      this.handOrigin.x += this.moveSpeed;
+    }
+    // Add Q and E for vertical movement
+    if (this.keyStates['q']) {
+      this.handOrigin.y += this.moveSpeed;
+    }
+    if (this.keyStates['e']) {
+      this.handOrigin.y -= this.moveSpeed;
     }
   }
 
   onHandsResults(results) {
     this.hands.forEach(hand => {
-      hand.points.forEach(point => {
+      hand.forEach(point => {
         point.visible = false;
       });
-      hand.active = false;
     });
 
     if (results.multiHandLandmarks) {
       results.multiHandLandmarks.forEach((landmarks, handIndex) => {
         if (handIndex >= 2) return;
 
-        const hand = this.hands[handIndex];
-        hand.active = true;
-
+        // Update hand points visualization with offset from handOrigin
         landmarks.forEach((landmark, pointIndex) => {
-          const point = hand.points[pointIndex];
-          const body = hand.bodies[pointIndex];
-          
+          const point = this.hands[handIndex][pointIndex];
           point.visible = true;
-          const position = new THREE.Vector3(
-            (landmark.x - 0.5) * 10,
-            -1 * (landmark.y - 0.5) * 10,
-            -landmark.z * 10
+          
+          point.position.set(
+            (landmark.x - 0.5) * 10 + this.handOrigin.x,
+            -1 * (landmark.y - 0.5) * 10 + this.handOrigin.y,
+            -landmark.z * 10 + this.handOrigin.z
           );
-          
-          point.position.copy(position);
-          body.position.copy(position);
-          
-          body.position.copy(position);
-          body.velocity.set(0, 0, 0);
         });
 
+        // Handle object grabbing with updated positions
         const isGrabbing = this.checkGrabGesture(landmarks);
         const palmPosition = new THREE.Vector3(
-          (landmarks[0].x - 0.5) * 10,
-          -1 * (landmarks[0].y - 0.5) * 10,
-          -landmarks[0].z * 10
+          (landmarks[0].x - 0.5) * 10 + this.handOrigin.x,
+          -1 * (landmarks[0].y - 0.5) * 10 + this.handOrigin.y,
+          -landmarks[0].z * 10 + this.handOrigin.z
         );
 
         if (isGrabbing) {
@@ -228,32 +245,6 @@ class PhysicsSandbox {
         }
       });
     }
-  }
-
-  checkGrabGesture(landmarks) {
-    const thumbTip = landmarks[4];
-    const indexTip = landmarks[8];
-    const distance = Math.sqrt(
-      Math.pow(thumbTip.x - indexTip.x, 2) +
-      Math.pow(thumbTip.y - indexTip.y, 2) +
-      Math.pow(thumbTip.z - indexTip.z, 2)
-    );
-    return distance < 0.1; 
-  }
-
-  findNearestObject(position) {
-    let nearestObject = null;
-    let minDistance = 1.5; 
-
-    this.objects.forEach(object => {
-      const distance = position.distanceTo(object.mesh.position);
-      if (distance < minDistance) {
-        minDistance = distance;
-        nearestObject = object;
-      }
-    });
-
-    return nearestObject;
   }
 
   addCube() {
@@ -303,7 +294,6 @@ class PhysicsSandbox {
   }
 
   addObject(mesh, body) {
-    body.material = this.objectMaterial;
     this.scene.add(mesh);
     this.world.addBody(body);
     this.objects.push({ mesh, body });
@@ -330,6 +320,7 @@ class PhysicsSandbox {
   animate() {
     requestAnimationFrame(() => this.animate());
     
+    this.updateHandOrigin();
     this.world.step(1/60);
     
     for (const object of this.objects) {
