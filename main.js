@@ -14,6 +14,7 @@ class PhysicsSandbox {
   async init() {
     this.objects = [];
     this.hands = [];
+    this.grabbedObjects = new Map(); // Track grabbed objects for each hand
     this.setup();
     this.setupPhysics();
     this.setupLights();
@@ -121,6 +122,33 @@ class PhysicsSandbox {
     }
   }
 
+  checkGrabGesture(landmarks) {
+    // Calculate distance between thumb tip and index finger tip
+    const thumbTip = landmarks[4];
+    const indexTip = landmarks[8];
+    const distance = Math.sqrt(
+      Math.pow(thumbTip.x - indexTip.x, 2) +
+      Math.pow(thumbTip.y - indexTip.y, 2) +
+      Math.pow(thumbTip.z - indexTip.z, 2)
+    );
+    return distance < 0.1; // Threshold for grab gesture
+  }
+
+  findNearestObject(position) {
+    let nearestObject = null;
+    let minDistance = 1.5; // Maximum grab distance
+
+    this.objects.forEach(object => {
+      const distance = position.distanceTo(object.mesh.position);
+      if (distance < minDistance) {
+        minDistance = distance;
+        nearestObject = object;
+      }
+    });
+
+    return nearestObject;
+  }
+
   onHandsResults(results) {
     this.hands.forEach(hand => {
       hand.forEach(point => {
@@ -130,8 +158,9 @@ class PhysicsSandbox {
 
     if (results.multiHandLandmarks) {
       results.multiHandLandmarks.forEach((landmarks, handIndex) => {
-        if (handIndex >= 2) return; 
+        if (handIndex >= 2) return;
 
+        // Update hand points visualization
         landmarks.forEach((landmark, pointIndex) => {
           const point = this.hands[handIndex][pointIndex];
           point.visible = true;
@@ -142,6 +171,46 @@ class PhysicsSandbox {
             -landmark.z * 10
           );
         });
+
+        // Handle object grabbing
+        const isGrabbing = this.checkGrabGesture(landmarks);
+        const palmPosition = new THREE.Vector3(
+          (landmarks[0].x - 0.5) * 10,
+          -1 * (landmarks[0].y - 0.5) * 10,
+          -landmarks[0].z * 10
+        );
+
+        if (isGrabbing) {
+          if (!this.grabbedObjects.has(handIndex)) {
+            const nearestObject = this.findNearestObject(palmPosition);
+            if (nearestObject) {
+              this.grabbedObjects.set(handIndex, nearestObject);
+              // Make the object kinematic while grabbed
+              nearestObject.body.type = CANNON.Body.KINEMATIC;
+            }
+          }
+        } else {
+          // Release object if it was grabbed
+          const grabbedObject = this.grabbedObjects.get(handIndex);
+          if (grabbedObject) {
+            grabbedObject.body.type = CANNON.Body.DYNAMIC;
+            // Add some velocity when releasing
+            const velocity = new CANNON.Vec3(
+              Math.random() * 2 - 1,
+              5,
+              Math.random() * 2 - 1
+            );
+            grabbedObject.body.velocity.copy(velocity);
+            this.grabbedObjects.delete(handIndex);
+          }
+        }
+
+        // Update grabbed object position
+        const grabbedObject = this.grabbedObjects.get(handIndex);
+        if (grabbedObject) {
+          grabbedObject.body.position.copy(palmPosition);
+          grabbedObject.body.velocity.set(0, 0, 0);
+        }
       });
     }
   }
@@ -222,8 +291,12 @@ class PhysicsSandbox {
     this.world.step(1/60);
     
     for (const object of this.objects) {
-      object.mesh.position.copy(object.body.position);
-      object.mesh.quaternion.copy(object.body.quaternion);
+      if (!this.grabbedObjects.has(0) || this.grabbedObjects.get(0) !== object) {
+        if (!this.grabbedObjects.has(1) || this.grabbedObjects.get(1) !== object) {
+          object.mesh.position.copy(object.body.position);
+          object.mesh.quaternion.copy(object.body.quaternion);
+        }
+      }
     }
     
     this.renderer.render(this.scene, this.camera);
