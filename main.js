@@ -49,9 +49,26 @@ class PhysicsSandbox {
       gravity: new CANNON.Vec3(0, -9.82, 0)
     });
     
+    const handMaterial = new CANNON.Material('hand');
+    const objectMaterial = new CANNON.Material('object');
+    
+    const handObjectContact = new CANNON.ContactMaterial(
+      handMaterial,
+      objectMaterial,
+      {
+        friction: 0.5,
+        restitution: 0.3,
+        contactEquationStiffness: 1e8,
+        contactEquationRelaxation: 3
+      }
+    );
+    
+    this.world.addContactMaterial(handObjectContact);
+    
     const groundBody = new CANNON.Body({
       type: CANNON.Body.STATIC,
-      shape: new CANNON.Plane()
+      shape: new CANNON.Plane(),
+      material: objectMaterial
     });
     groundBody.quaternion.setFromEuler(-Math.PI / 2, 0, 0);
     this.world.addBody(groundBody);
@@ -113,66 +130,68 @@ class PhysicsSandbox {
 
     for (let h = 0; h < 2; h++) {
       const handPoints = [];
+      const handBodies = [];
+      
       for (let i = 0; i < 21; i++) {
         const point = new THREE.Mesh(handGeometry, handMaterial.clone());
         this.scene.add(point);
         handPoints.push(point);
+
+        const radius = 0.05;
+        const shape = new CANNON.Sphere(radius);
+        const body = new CANNON.Body({
+          mass: 0, 
+          type: CANNON.Body.KINEMATIC,
+          shape: shape,
+          collisionResponse: true,
+          position: new CANNON.Vec3(0, 0, 0)
+        });
+        
+        this.world.addBody(body);
+        handBodies.push(body);
       }
-      this.hands.push(handPoints);
+      
+      this.hands.push({
+        points: handPoints,
+        bodies: handBodies,
+        active: false
+      });
     }
-  }
-
-  checkGrabGesture(landmarks) {
-    // Calculate distance between thumb tip and index finger tip
-    const thumbTip = landmarks[4];
-    const indexTip = landmarks[8];
-    const distance = Math.sqrt(
-      Math.pow(thumbTip.x - indexTip.x, 2) +
-      Math.pow(thumbTip.y - indexTip.y, 2) +
-      Math.pow(thumbTip.z - indexTip.z, 2)
-    );
-    return distance < 0.1; // Threshold for grab gesture
-  }
-
-  findNearestObject(position) {
-    let nearestObject = null;
-    let minDistance = 1.5; // Maximum grab distance
-
-    this.objects.forEach(object => {
-      const distance = position.distanceTo(object.mesh.position);
-      if (distance < minDistance) {
-        minDistance = distance;
-        nearestObject = object;
-      }
-    });
-
-    return nearestObject;
   }
 
   onHandsResults(results) {
     this.hands.forEach(hand => {
-      hand.forEach(point => {
+      hand.points.forEach(point => {
         point.visible = false;
       });
+      hand.active = false;
     });
 
     if (results.multiHandLandmarks) {
       results.multiHandLandmarks.forEach((landmarks, handIndex) => {
         if (handIndex >= 2) return;
 
-        // Update hand points visualization
+        const hand = this.hands[handIndex];
+        hand.active = true;
+
         landmarks.forEach((landmark, pointIndex) => {
-          const point = this.hands[handIndex][pointIndex];
-          point.visible = true;
+          const point = hand.points[pointIndex];
+          const body = hand.bodies[pointIndex];
           
-          point.position.set(
+          point.visible = true;
+          const position = new THREE.Vector3(
             (landmark.x - 0.5) * 10,
             -1 * (landmark.y - 0.5) * 10,
             -landmark.z * 10
           );
+          
+          point.position.copy(position);
+          body.position.copy(position);
+          
+          body.position.copy(position);
+          body.velocity.set(0, 0, 0);
         });
 
-        // Handle object grabbing
         const isGrabbing = this.checkGrabGesture(landmarks);
         const palmPosition = new THREE.Vector3(
           (landmarks[0].x - 0.5) * 10,
@@ -185,16 +204,13 @@ class PhysicsSandbox {
             const nearestObject = this.findNearestObject(palmPosition);
             if (nearestObject) {
               this.grabbedObjects.set(handIndex, nearestObject);
-              // Make the object kinematic while grabbed
               nearestObject.body.type = CANNON.Body.KINEMATIC;
             }
           }
         } else {
-          // Release object if it was grabbed
           const grabbedObject = this.grabbedObjects.get(handIndex);
           if (grabbedObject) {
             grabbedObject.body.type = CANNON.Body.DYNAMIC;
-            // Add some velocity when releasing
             const velocity = new CANNON.Vec3(
               Math.random() * 2 - 1,
               5,
@@ -205,7 +221,6 @@ class PhysicsSandbox {
           }
         }
 
-        // Update grabbed object position
         const grabbedObject = this.grabbedObjects.get(handIndex);
         if (grabbedObject) {
           grabbedObject.body.position.copy(palmPosition);
@@ -213,6 +228,32 @@ class PhysicsSandbox {
         }
       });
     }
+  }
+
+  checkGrabGesture(landmarks) {
+    const thumbTip = landmarks[4];
+    const indexTip = landmarks[8];
+    const distance = Math.sqrt(
+      Math.pow(thumbTip.x - indexTip.x, 2) +
+      Math.pow(thumbTip.y - indexTip.y, 2) +
+      Math.pow(thumbTip.z - indexTip.z, 2)
+    );
+    return distance < 0.1; 
+  }
+
+  findNearestObject(position) {
+    let nearestObject = null;
+    let minDistance = 1.5; 
+
+    this.objects.forEach(object => {
+      const distance = position.distanceTo(object.mesh.position);
+      if (distance < minDistance) {
+        minDistance = distance;
+        nearestObject = object;
+      }
+    });
+
+    return nearestObject;
   }
 
   addCube() {
@@ -223,7 +264,7 @@ class PhysicsSandbox {
       roughness: 0.7,
       metalness: 0.3
     });
-    const mesh = new THREE.Mesh(geometry, material);
+!    const mesh = new THREE.Mesh(geometry, material);
 
     const body = new CANNON.Body({
       mass: 1,
@@ -262,6 +303,7 @@ class PhysicsSandbox {
   }
 
   addObject(mesh, body) {
+    body.material = this.world.materials.find(m => m.name === 'object');
     this.scene.add(mesh);
     this.world.addBody(body);
     this.objects.push({ mesh, body });
