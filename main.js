@@ -1,9 +1,18 @@
 import * as THREE from 'https://cdn.skypack.dev/three@0.136.0';
 import { OrbitControls } from 'https://cdn.skypack.dev/three@0.136.0/examples/jsm/controls/OrbitControls.js';
-import CANNON from 'https://cdn.skypack.dev/cannon-es';
+import * as CANNON from 'https://cdn.skypack.dev/cannon-es@0.20.0';
 
 class PhysicsSandbox {
   constructor() {
+    // Wait for DOM to be ready
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', () => this.init());
+    } else {
+      this.init();
+    }
+  }
+
+  init() {
     this.objects = [];
     this.setup();
     this.setupPhysics();
