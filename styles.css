@@ -23,13 +23,15 @@ body {
   left: 20px;
   z-index: 100;
   color: white;
-  background: rgba(0, 0, 0, 0.5);
-  padding: 10px;
-  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.7);
+  padding: 15px;
+  border-radius: 8px;
+  font-family: Arial, sans-serif;
 }
 
 #controls-info p {
   margin: 5px 0;
+  font-size: 14px;
 }
 
 button {
@@ -51,8 +53,14 @@ button:hover {
   position: fixed;
   right: 20px;
   bottom: 20px;
-  width: 320px;
-  height: 180px;
+  width: 240px;
+  height: 135px;
   border-radius: 8px;
-  z-index: 100;
+  opacity: 0.8;
+  transition: opacity 0.3s;
+  border: 2px solid rgba(255, 255, 255, 0.3);
+}
+
+#webcam:hover {
+  opacity: 1;
 }

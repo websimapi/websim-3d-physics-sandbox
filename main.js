@@ -36,7 +36,10 @@ class PhysicsSandbox {
       antialias: true 
     });
     this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.camera.position.set(0, 5, 10);
+    
+    // Set camera to top-down view
+    this.camera.position.set(0, 20, 0);
+    this.camera.lookAt(0, 0, 0);
     
     const groundGeometry = new THREE.PlaneGeometry(50, 50);
     const groundMaterial = new THREE.MeshStandardMaterial({ 
@@ -47,6 +50,10 @@ class PhysicsSandbox {
     this.ground = new THREE.Mesh(groundGeometry, groundMaterial);
     this.ground.rotation.x = -Math.PI / 2;
     this.scene.add(this.ground);
+    
+    // Add grid helper for better depth perception
+    const gridHelper = new THREE.GridHelper(50, 50);
+    this.scene.add(gridHelper);
   }
 
   setupPhysics() {
@@ -174,6 +181,7 @@ class PhysicsSandbox {
   }
 
   updateHandOrigin() {
+    // Modified for more intuitive top-down control
     if (this.keyStates['w']) {
       this.handOrigin.z -= this.moveSpeed;
     }
@@ -210,10 +218,11 @@ class PhysicsSandbox {
           const body = this.hands[handIndex].bodies[pointIndex];
           point.visible = true;
           
+          // Modified coordinate mapping for top-down perspective
           const position = new THREE.Vector3(
             (landmark.x - 0.5) * 10 + this.handOrigin.x,
-            -1 * (landmark.y - 0.5) * 10 + this.handOrigin.y,
-            -landmark.z * 10 + this.handOrigin.z
+            15 + (-landmark.z * 5), // Hands start higher up and move down with z
+            (landmark.y - 0.5) * 10 + this.handOrigin.z // Y mapped to Z for top-down
           );
           
           point.position.copy(position);
@@ -224,10 +233,11 @@ class PhysicsSandbox {
         const isGrabbing = this.checkGrabGesture(landmarks);
         const palmPosition = new THREE.Vector3(
           (landmarks[0].x - 0.5) * 10 + this.handOrigin.x,
-          -1 * (landmarks[0].y - 0.5) * 10 + this.handOrigin.y,
-          -landmarks[0].z * 10 + this.handOrigin.z
+          15 + (-landmarks[0].z * 5),
+          (landmarks[0].y - 0.5) * 10 + this.handOrigin.z
         );
 
+        // Rest of the grabbing logic remains the same
         if (isGrabbing) {
           if (!this.grabbedObjects.has(handIndex)) {
             const nearestObject = this.findNearestObject(palmPosition);
@@ -242,7 +252,7 @@ class PhysicsSandbox {
             grabbedObject.body.type = CANNON.Body.DYNAMIC;
             const velocity = new CANNON.Vec3(
               Math.random() * 2 - 1,
-              5,
+              -5, // Drop downward
               Math.random() * 2 - 1
             );
             grabbedObject.body.velocity.copy(velocity);
