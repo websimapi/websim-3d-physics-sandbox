@@ -4,6 +4,13 @@ import * as CANNON from 'https://cdn.skypack.dev/cannon-es@0.20.0';
 
 class PhysicsSandbox {
   constructor() {
+    this.objects = [];
+    this.hands = [];
+    this.grabbedObjects = new Map();
+    this.handOrigin = new THREE.Vector3(0, 0, 0);
+    this.moveSpeed = 0.1;
+    this.keyStates = {};
+
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', () => this.init());
     } else {
@@ -12,12 +19,6 @@ class PhysicsSandbox {
   }
 
   async init() {
-    this.objects = [];
-    this.hands = [];
-    this.grabbedObjects = new Map(); // Track grabbed objects for each hand
-    this.handOrigin = new THREE.Vector3(0, 0, 0);
-    this.moveSpeed = 0.1;
-    this.keyStates = {};
     this.setup();
     this.setupPhysics();
     this.setupLights();
@@ -117,12 +118,22 @@ class PhysicsSandbox {
 
     for (let h = 0; h < 2; h++) {
       const handPoints = [];
+      const handBodies = [];
       for (let i = 0; i < 21; i++) {
         const point = new THREE.Mesh(handGeometry, handMaterial.clone());
         this.scene.add(point);
         handPoints.push(point);
+
+        const handBody = new CANNON.Body({
+          mass: 0,  
+          type: CANNON.Body.KINEMATIC,
+          shape: new CANNON.Sphere(0.05),
+          collisionResponse: true
+        });
+        this.world.addBody(handBody);
+        handBodies.push(handBody);
       }
-      this.hands.push(handPoints);
+      this.hands.push({ points: handPoints, bodies: handBodies });
     }
   }
 
@@ -137,7 +148,6 @@ class PhysicsSandbox {
   }
 
   checkGrabGesture(landmarks) {
-    // Calculate distance between thumb tip and index finger tip
     const thumbTip = landmarks[4];
     const indexTip = landmarks[8];
     const distance = Math.sqrt(
@@ -145,12 +155,12 @@ class PhysicsSandbox {
       Math.pow(thumbTip.y - indexTip.y, 2) +
       Math.pow(thumbTip.z - indexTip.z, 2)
     );
-    return distance < 0.1; // Threshold for grab gesture
+    return distance < 0.1; 
   }
 
   findNearestObject(position) {
     let nearestObject = null;
-    let minDistance = 1.5; // Maximum grab distance
+    let minDistance = 1.5; 
 
     this.objects.forEach(object => {
       const distance = position.distanceTo(object.mesh.position);
@@ -176,7 +186,6 @@ class PhysicsSandbox {
     if (this.keyStates['d']) {
       this.handOrigin.x += this.moveSpeed;
     }
-    // Add Q and E for vertical movement
     if (this.keyStates['q']) {
       this.handOrigin.y += this.moveSpeed;
     }
@@ -187,7 +196,7 @@ class PhysicsSandbox {
 
   onHandsResults(results) {
     this.hands.forEach(hand => {
-      hand.forEach(point => {
+      hand.points.forEach(point => {
         point.visible = false;
       });
     });
@@ -196,19 +205,22 @@ class PhysicsSandbox {
       results.multiHandLandmarks.forEach((landmarks, handIndex) => {
         if (handIndex >= 2) return;
 
-        // Update hand points visualization with offset from handOrigin
         landmarks.forEach((landmark, pointIndex) => {
-          const point = this.hands[handIndex][pointIndex];
+          const point = this.hands[handIndex].points[pointIndex];
+          const body = this.hands[handIndex].bodies[pointIndex];
           point.visible = true;
           
-          point.position.set(
+          const position = new THREE.Vector3(
             (landmark.x - 0.5) * 10 + this.handOrigin.x,
             -1 * (landmark.y - 0.5) * 10 + this.handOrigin.y,
             -landmark.z * 10 + this.handOrigin.z
           );
+          
+          point.position.copy(position);
+          body.position.copy(position);
+          body.velocity.set(0, 0, 0);
         });
 
-        // Handle object grabbing with updated positions
         const isGrabbing = this.checkGrabGesture(landmarks);
         const palmPosition = new THREE.Vector3(
           (landmarks[0].x - 0.5) * 10 + this.handOrigin.x,
@@ -321,6 +333,7 @@ class PhysicsSandbox {
     requestAnimationFrame(() => this.animate());
     
     this.updateHandOrigin();
+    
     this.world.step(1/60);
     
     for (const object of this.objects) {
