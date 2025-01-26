@@ -31,3 +31,13 @@ button {
 button:hover {
   background: #666;
 }
+
+#webcam {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  width: 320px;
+  height: 180px;
+  border-radius: 8px;
+  z-index: 100;
+}
