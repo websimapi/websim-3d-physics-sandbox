@@ -264,7 +264,7 @@ class PhysicsSandbox {
       roughness: 0.7,
       metalness: 0.3
     });
-!    const mesh = new THREE.Mesh(geometry, material);
+    const mesh = new THREE.Mesh(geometry, material);
 
     const body = new CANNON.Body({
       mass: 1,
