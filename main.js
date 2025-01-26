@@ -10,6 +10,7 @@ class PhysicsSandbox {
     this.handOrigin = new THREE.Vector3(0, 0, 0);
     this.moveSpeed = 0.1;
     this.keyStates = {};
+    this.handTrackingEnabled = false;
 
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', () => this.init());
@@ -23,9 +24,130 @@ class PhysicsSandbox {
     this.setupPhysics();
     this.setupLights();
     this.setupControls();
-    await this.setupHandTracking();
+    
+    try {
+      await this.setupHandTracking();
+      this.updateHandTrackingStatus('Hand tracking enabled');
+      this.handTrackingEnabled = true;
+    } catch (error) {
+      console.warn('Hand tracking initialization failed:', error);
+      this.updateHandTrackingStatus('Hand tracking failed to initialize. Using keyboard controls only.');
+      // Create dummy hand points for keyboard-only control
+      this.setupDummyHands();
+    }
+    
     this.setupKeyboardControls();
     this.animate();
+  }
+
+  updateHandTrackingStatus(message) {
+    const statusElement = document.getElementById('hand-tracking-status');
+    if (statusElement) {
+      statusElement.textContent = message;
+    }
+  }
+
+  setupDummyHands() {
+    const handGeometry = new THREE.SphereGeometry(0.05, 32, 32);
+    const handMaterial = new THREE.MeshStandardMaterial({ 
+      color: 0xff0000,
+      transparent: true,
+      opacity: 0.7
+    });
+
+    // Create single control point for keyboard manipulation
+    for (let h = 0; h < 2; h++) {
+      const handPoints = [];
+      const handBodies = [];
+      
+      const point = new THREE.Mesh(handGeometry, handMaterial.clone());
+      this.scene.add(point);
+      point.position.set(0, 15, 0);
+      handPoints.push(point);
+
+      const handBody = new CANNON.Body({
+        mass: 0,
+        type: CANNON.Body.KINEMATIC,
+        shape: new CANNON.Sphere(0.05),
+        collisionResponse: true
+      });
+      this.world.addBody(handBody);
+      handBodies.push(handBody);
+
+      this.hands.push({ points: handPoints, bodies: handBodies });
+    }
+  }
+
+  async setupHandTracking() {
+    if (!window.Hands) {
+      throw new Error('MediaPipe Hands library not loaded');
+    }
+
+    const video = document.getElementById('webcam');
+    if (!video) {
+      throw new Error('Webcam video element not found');
+    }
+
+    const hands = new Hands({
+      locateFile: (file) => {
+        return `https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4/${file}`;
+      }
+    });
+
+    hands.setOptions({
+      maxNumHands: 2,
+      modelComplexity: 1,
+      minDetectionConfidence: 0.5,
+      minTrackingConfidence: 0.5
+    });
+
+    hands.onResults((results) => this.onHandsResults(results));
+
+    const camera = new Camera(video, {
+      onFrame: async () => {
+        try {
+          await hands.send({image: video});
+        } catch (error) {
+          console.warn('Hand tracking error:', error);
+        }
+      },
+      width: 1280,
+      height: 720
+    });
+
+    try {
+      await camera.start();
+    } catch (error) {
+      throw new Error('Failed to start camera: ' + error.message);
+    }
+
+    // Setup hand visualization
+    const handGeometry = new THREE.SphereGeometry(0.05, 32, 32);
+    const handMaterial = new THREE.MeshStandardMaterial({ 
+      color: 0xff0000,
+      transparent: true,
+      opacity: 0.7
+    });
+
+    for (let h = 0; h < 2; h++) {
+      const handPoints = [];
+      const handBodies = [];
+      for (let i = 0; i < 21; i++) {
+        const point = new THREE.Mesh(handGeometry, handMaterial.clone());
+        this.scene.add(point);
+        handPoints.push(point);
+
+        const handBody = new CANNON.Body({
+          mass: 0,
+          type: CANNON.Body.KINEMATIC,
+          shape: new CANNON.Sphere(0.05),
+          collisionResponse: true
+        });
+        this.world.addBody(handBody);
+        handBodies.push(handBody);
+      }
+      this.hands.push({ points: handPoints, bodies: handBodies });
+    }
   }
 
   setup() {
@@ -87,61 +209,6 @@ class PhysicsSandbox {
     document.getElementById('reset').addEventListener('click', () => this.reset());
     
     window.addEventListener('resize', () => this.handleResize());
-  }
-
-  async setupHandTracking() {
-    const video = document.getElementById('webcam');
-    const hands = new Hands({
-      locateFile: (file) => {
-        return `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`;
-      }
-    });
-
-    hands.setOptions({
-      maxNumHands: 2,
-      modelComplexity: 1,
-      minDetectionConfidence: 0.5,
-      minTrackingConfidence: 0.5
-    });
-
-    hands.onResults((results) => this.onHandsResults(results));
-
-    const camera = new Camera(video, {
-      onFrame: async () => {
-        await hands.send({image: video});
-      },
-      width: 1280,
-      height: 720
-    });
-    
-    camera.start();
-
-    const handGeometry = new THREE.SphereGeometry(0.05, 32, 32);
-    const handMaterial = new THREE.MeshStandardMaterial({ 
-      color: 0xff0000,
-      transparent: true,
-      opacity: 0.7
-    });
-
-    for (let h = 0; h < 2; h++) {
-      const handPoints = [];
-      const handBodies = [];
-      for (let i = 0; i < 21; i++) {
-        const point = new THREE.Mesh(handGeometry, handMaterial.clone());
-        this.scene.add(point);
-        handPoints.push(point);
-
-        const handBody = new CANNON.Body({
-          mass: 0,  
-          type: CANNON.Body.KINEMATIC,
-          shape: new CANNON.Sphere(0.05),
-          collisionResponse: true
-        });
-        this.world.addBody(handBody);
-        handBodies.push(handBody);
-      }
-      this.hands.push({ points: handPoints, bodies: handBodies });
-    }
   }
 
   setupKeyboardControls() {
