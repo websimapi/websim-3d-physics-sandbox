@@ -49,12 +49,12 @@ class PhysicsSandbox {
       gravity: new CANNON.Vec3(0, -9.82, 0)
     });
     
-    const handMaterial = new CANNON.Material('hand');
-    const objectMaterial = new CANNON.Material('object');
+    this.handMaterial = new CANNON.Material('hand');
+    this.objectMaterial = new CANNON.Material('object');
     
     const handObjectContact = new CANNON.ContactMaterial(
-      handMaterial,
-      objectMaterial,
+      this.handMaterial,
+      this.objectMaterial,
       {
         friction: 0.5,
         restitution: 0.3,
@@ -68,7 +68,7 @@ class PhysicsSandbox {
     const groundBody = new CANNON.Body({
       type: CANNON.Body.STATIC,
       shape: new CANNON.Plane(),
-      material: objectMaterial
+      material: this.objectMaterial
     });
     groundBody.quaternion.setFromEuler(-Math.PI / 2, 0, 0);
     this.world.addBody(groundBody);
@@ -303,7 +303,7 @@ class PhysicsSandbox {
   }
 
   addObject(mesh, body) {
-    body.material = this.world.materials.find(m => m.name === 'object');
+    body.material = this.objectMaterial;
     this.scene.add(mesh);
     this.world.addBody(body);
     this.objects.push({ mesh, body });
